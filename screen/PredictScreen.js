@@ -228,6 +228,18 @@ function ExchangeChip({ item }) {
     );
 }
 
+// 경기 시각 · 구장 한 줄 (끝난 경기·취소 경기 카드 상단 아래)
+function GameMeta({ item }) {
+    const stadium = item.stadium || stadiumOf(item)?.name;
+    if (!item.time && !stadium) return null;
+    return (
+        <Text style={styles.metaText} numberOfLines={1}>
+            🕒 {item.time || "시간 미정"}
+            {stadium ? `  ·  ${stadium}` : ""}
+        </Text>
+    );
+}
+
 // ===== 경기 종료 카드: 점수 + 내 선택/실제 결과 + MOM =====
 function FinishedCard({ item, score, mom, momLoading, picked, options, onOpenRatings, onWeather }) {
 
@@ -257,6 +269,7 @@ function FinishedCard({ item, score, mom, momLoading, picked, options, onOpenRat
                     <Text style={styles.statusText}>{status.text}</Text>
                 </View>
             </View>
+            <GameMeta item={item} />
 
             {/* 팀 + 점수 */}
             <View style={styles.vsRow}>
@@ -377,8 +390,8 @@ function CanceledCard({ item, onWeather }) {
                 <View style={{ flex: 1 }} />
                 {/* 우천취소 경기는 그 시간 실제 비를 볼 수 있게 */}
                 <WeatherChip stadium={stadiumOf(item)} hourly={item.weather?.hourly} onPress={onWeather} />
-                {!!item.stadium && <Text style={styles.stadiumText}>{item.stadium}</Text>}
             </View>
+            <GameMeta item={item} />
             <View style={[styles.vsRow, { marginBottom: 4 }]}>
                 <TeamBadge team={item.home} side="홈" />
                 <Text style={[styles.vsText, { color: COLORS.subText }]}>VS</Text>
@@ -798,6 +811,7 @@ const styles = StyleSheet.create({
         alignItems: "center",
     },
     timeText: { color: COLORS.subText, fontSize: 13 },
+    metaText: { color: COLORS.subText, fontSize: 12, marginTop: 8 }, // 아래 vsRow 의 marginTop 16 이 간격
     stadiumText: { color: COLORS.subText, fontSize: 11, marginTop: 3 },
 
     // 날씨 칩
