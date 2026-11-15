@@ -166,7 +166,7 @@ function AiCommentBody({ text, caption }) {
                     accessibilityLabel={open ? "AI 코멘트 간략히 보기" : "AI 코멘트 자세히 보기"}
                 >
                     <Text style={styles.aiToggleText}>
-                        {open ? "간략히 보기" : `자세히 보기 (${sentences.length - 1}문장 더)`}
+                        {open ? "간략히 보기" : "자세히 보기"}
                     </Text>
                     <Ionicons name={open ? "chevron-up" : "chevron-down"} size={14} color={COLORS.accent} />
                 </TouchableOpacity>
