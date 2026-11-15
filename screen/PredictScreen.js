@@ -614,7 +614,8 @@ export default function PredictScreen({ navigation }) {
 
             <FlatList
                 data={games}
-                keyExtractor={(item) => item.gameId || `${selectedDate}-${item.id}`}
+                // gameId 가 없는 경기(예전에 올린 퓨처스 취소 경기 등)도 겹치지 않게 순서 번호로
+                keyExtractor={(item, index) => item.gameId || `${selectedDate}-${index}`}
                 renderItem={renderGameCard}
                 ListHeaderComponent={ListHeader}
                 ListEmptyComponent={emptyView}
