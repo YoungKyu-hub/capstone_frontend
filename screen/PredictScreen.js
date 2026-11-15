@@ -110,6 +110,71 @@ function WeatherChip({ stadium, hourly, onPress }) {
 // item.ai = { comment, homeWinProb, awayWinProb, model }
 const aiCommentOf = (item) => item.ai?.comment || item.aiComment || "";
 
+// 코멘트 → 문장 목록 ("…습니다. …입니다." → ["…습니다.", "…입니다."])
+const splitSentences = (text) =>
+    String(text || "")
+        .replace(/\s+/g, " ")
+        .trim()
+        .replace(/([.!?])\s+/g, "$1\n") // 문장 끝(. ! ?) 뒤 공백에서만 나눔 → ".550" 같은 승률은 안 끊김
+        .split("\n")
+        .filter(Boolean);
+
+// 숫자 근거(전적·승률·퍼센트·연승연패·ELO)를 굵게 → 한눈에 보이게
+const HIGHLIGHT = /(\d+승\s?\d+패(?:\s?\d+무)?|\d+연[승패]|\d+(?:\.\d+)?%|\.\d{3}|ELO\s?\d+|\d{4}점?)/g;
+function HighlightText({ text, style }) {
+    const parts = String(text).split(HIGHLIGHT);
+    return (
+        <Text style={style}>
+            {parts.map((part, i) =>
+                i % 2 === 1 ? (
+                    <Text key={i} style={styles.aiHighlight}>
+                        {part}
+                    </Text>
+                ) : (
+                    part
+                )
+            )}
+        </Text>
+    );
+}
+
+// 코멘트 본문: 처음엔 첫 문장만 (간략히), "자세히 보기" 누르면 문장마다 줄을 나눠 전부
+function AiCommentBody({ text, caption }) {
+    const [open, setOpen] = useState(false);
+    const sentences = splitSentences(text);
+    if (sentences.length === 0) return null;
+    const canToggle = sentences.length > 1;
+    return (
+        <View>
+            {open || !canToggle ? (
+                sentences.map((line, i) => (
+                    <View key={i} style={[styles.aiLine, i > 0 && { marginTop: 6 }]}>
+                        {sentences.length > 1 && <View style={styles.aiDot} />}
+                        <HighlightText text={line} style={[styles.aiComment, { flex: 1 }]} />
+                    </View>
+                ))
+            ) : (
+                <HighlightText text={sentences[0]} style={styles.aiComment} />
+            )}
+            {open && !!caption && <Text style={styles.aiCaption}>{caption}</Text>}
+            {canToggle && (
+                <TouchableOpacity
+                    style={styles.aiToggle}
+                    onPress={() => setOpen((v) => !v)}
+                    hitSlop={{ top: 8, bottom: 8, left: 12, right: 12 }}
+                    accessibilityRole="button"
+                    accessibilityLabel={open ? "AI 코멘트 간략히 보기" : "AI 코멘트 자세히 보기"}
+                >
+                    <Text style={styles.aiToggleText}>
+                        {open ? "간략히 보기" : `자세히 보기 (${sentences.length - 1}문장 더)`}
+                    </Text>
+                    <Ionicons name={open ? "chevron-up" : "chevron-down"} size={14} color={COLORS.accent} />
+                </TouchableOpacity>
+            )}
+        </View>
+    );
+}
+
 // 예측 전 카드: 코멘트 + 예상 승률
 function AiBox({ item }) {
     const text = aiCommentOf(item);
@@ -125,8 +190,7 @@ function AiBox({ item }) {
                     </Text>
                 )}
             </View>
-            <Text style={styles.aiComment}>{text}</Text>
-            {!!ai?.model && <Text style={styles.aiCaption}>Claude AI 작성 · 전력분석 기준 참고용</Text>}
+            <AiCommentBody text={text} caption={ai?.model ? "Claude AI 작성 · 전력분석 기준 참고용" : ""} />
         </View>
     );
 }
@@ -149,7 +213,7 @@ function AiResultBox({ item, outcome }) {
                     {verdict === "hit" ? " · ✓ 적중" : verdict === "miss" ? " · ✗ 빗나감" : ""}
                 </Text>
             </View>
-            <Text style={styles.aiComment}>{ai.comment}</Text>
+            <AiCommentBody text={ai.comment} caption="Claude AI 작성 · 경기 전 기록 기준" />
         </View>
     );
 }
@@ -858,6 +922,11 @@ const styles = StyleSheet.create({
     aiProb: { color: COLORS.subText, fontSize: 12, fontWeight: "700" },
     aiCaption: { color: COLORS.subText, fontSize: 10, marginTop: 6, textAlign: "right" },
     aiComment: { color: COLORS.text, fontSize: 13, lineHeight: 20 },
+    aiHighlight: { color: COLORS.accent, fontWeight: "700" },
+    aiLine: { flexDirection: "row", alignItems: "flex-start" },
+    aiDot: { width: 4, height: 4, borderRadius: 2, backgroundColor: COLORS.subText, marginTop: 8, marginRight: 8 },
+    aiToggle: { flexDirection: "row", alignItems: "center", alignSelf: "flex-end", marginTop: 8, gap: 2 },
+    aiToggleText: { color: COLORS.accent, fontSize: 12, fontWeight: "700" },
 
     empty: { color: COLORS.subText, textAlign: "center", marginTop: 40 },
     sourceNote: { color: COLORS.subText, fontSize: 11, textAlign: "right", marginTop: 4 },
