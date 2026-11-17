@@ -9,6 +9,7 @@ import PredictScreen from "./screen/PredictScreen";
 import GameRatingScreen from "./screen/GameRatingScreen";
 import { UserProvider } from "./context/UserContext";
 import { LeagueProvider } from "./context/LeagueContext";
+import { DemoProvider } from "./context/DemoContext";
 
 const Stack = createNativeStackNavigator();
 
@@ -16,6 +17,7 @@ export default function App() {
   return (
     <UserProvider>
       <LeagueProvider>
+      <DemoProvider>
       <NavigationContainer>
         <Stack.Navigator initialRouteName="Login">
 
@@ -52,6 +54,7 @@ export default function App() {
 
         </Stack.Navigator>
       </NavigationContainer>
+      </DemoProvider>
       </LeagueProvider>
     </UserProvider>
   );

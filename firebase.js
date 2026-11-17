@@ -5,6 +5,7 @@ import {
 } from "firebase/auth";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { getFirestore } from "firebase/firestore";
+import { getFunctions } from "firebase/functions";
 
 //Firebase SDK
 const firebaseConfig = {
@@ -27,3 +28,5 @@ export const auth = initializeAuth(app, {
   ),
 });
 export const db = getFirestore(app);
+// 서버 함수 (승부예측 채점 settle_predictions) — 서버와 같은 서울 리전
+export const functions = getFunctions(app, "asia-northeast3");

@@ -8,6 +8,7 @@ import {
     ScrollView,
     StatusBar,
     ActivityIndicator,
+    Alert,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
@@ -20,6 +21,18 @@ import { weatherIcon, rainLevel, isObserved, totalPcp } from "../utils/weather";
 import { stadiumOf } from "../utils/stadiums";
 import { WEATHER } from "../data/predictMock";
 import MomStrip from "../components/MomStrip";
+import { useDemo } from "../context/DemoContext";
+import {
+    useMyPredictions,
+    useAuthUid,
+    savePrediction,
+    settleMine,
+    fetchNextScheduleDate,
+    sideOf,
+    valueOf,
+    gameStart,
+    expectedPoints,
+} from "../utils/predictions";
 import { rateGame } from "../utils/playerRating";
 import {
     useFirestoreDoc,
@@ -241,7 +254,21 @@ function GameMeta({ item }) {
 }
 
 // ===== 경기 종료 카드: 점수 + 내 선택/실제 결과 + MOM =====
-function FinishedCard({ item, score, mom, momLoading, picked, options, onOpenRatings, onWeather }) {
+// 끝난 경기 카드 아래: 받은 포인트 / 채점 대기 / 무효
+function PointLine({ pred }) {
+    if (!pred) return null;
+    let text;
+    let color = COLORS.subText;
+    if (!pred.settled) text = "채점 대기 중 · 결과가 나오면 자동으로 포인트가 지급돼요";
+    else if (pred.result === "hit") {
+        text = `+${pred.points}P 획득${pred.bonus ? `  (이변 보너스 +${pred.bonus}P 포함)` : ""}`;
+        color = COLORS.result;
+    } else if (pred.result === "miss") text = "0P · 아쉽게 빗나갔어요";
+    else text = pred.reason === "late" ? "무효 · 경기 시작 후에 한 예측이에요" : "무효 · 취소된 경기예요";
+    return <Text style={[styles.pointLine, { color }]}>{text}</Text>;
+}
+
+function FinishedCard({ item, score, mom, momLoading, picked, pred, options, onOpenRatings, onWeather }) {
 
     // 실제 결과: 홈팀 이름 / 원정팀 이름 / "draw"
     const outcome =
@@ -249,7 +276,8 @@ function FinishedCard({ item, score, mom, momLoading, picked, options, onOpenRat
     const hit = picked === outcome;
 
     let status = { text: "예측 안 함", style: styles.statusNone };
-    if (picked) {
+    if (pred?.result === "void") status = { text: "무효", style: styles.statusNone };
+    else if (picked) {
         status = hit
             ? { text: "✓ 예측 적중", style: styles.statusHit }
             : { text: "✗ 예측 실패", style: styles.statusMiss };
@@ -323,6 +351,9 @@ function FinishedCard({ item, score, mom, momLoading, picked, options, onOpenRat
                 <Text style={styles.legendText}>경기 결과</Text>
             </View>
 
+            {/* 받은 포인트 */}
+            <PointLine pred={pred} />
+
             {/* 경기 전 AI 예측 (있으면) */}
             <AiResultBox item={item} outcome={outcome} />
 
@@ -346,7 +377,7 @@ function FinishedCard({ item, score, mom, momLoading, picked, options, onOpenRat
 }
 
 // Firestore 경기 종료 카드: games/<gameId> 에서 박스스코어를 읽어 MOM 계산
-function FirestoreFinishedCard({ item, picked, options, navigation, onWeather, league }) {
+function FirestoreFinishedCard({ item, picked, pred, options, navigation, onWeather, league }) {
     const { data: game, loading } = useFirestoreDoc(
         leagueDocs(league).games,
         item.hasBox ? item.gameId : null
@@ -366,6 +397,7 @@ function FirestoreFinishedCard({ item, picked, options, navigation, onWeather, l
             mom={mom}
             momLoading={loading}
             picked={picked}
+            pred={pred}
             options={options}
             onWeather={onWeather}
             onOpenRatings={
@@ -405,8 +437,23 @@ function CanceledCard({ item, onWeather }) {
 export default function PredictScreen({ navigation }) {
     const { isFutures } = useLeague();
     const lg = leagueKey(isFutures); // "kbo" | "futures" — 1군·퓨처스 모두 같은 화면 흐름
-    // 내 예측 (키: gameId, 퓨처스는 1군과 겹치지 않게 "futures:" 를 붙임) — 나중에 Firestore 사용자 기록에 저장
+    // 내 예측: Firestore predictions (로그인 사용자, 실시간). gameId 없는 임시 경기만 화면 안에 기억
     const [selectedPredict, setSelectedPredict] = useState({});
+    const uid = useAuthUid();
+    const { byLeague } = useMyPredictions();
+    const myPreds = byLeague[lg] || {};
+
+    // 시연 모드: 기준일(리그별)을 '오늘'로 보고 그날·이후 경기는 결과를 숨긴 채 예측
+    const { demo, setDate: setDemoDate } = useDemo();
+    const demoOn = demo.enabled;
+    const demoBase = demoOn ? demo.dates[lg] || null : null;
+    const [revealing, setRevealing] = useState(false);
+
+    // 화면을 열면 결과가 난 내 예측을 채점 (실제 경기 — 새벽 자동 정산을 기다리지 않게)
+    useEffect(() => {
+        if (!uid) return;
+        settleMine().catch((e) => console.warn("[settle] 실패", e?.message));
+    }, [uid]);
 
     // ===== Firestore 일정 (KBO: schedules, 퓨처스: futures_schedules) =====
     // 처음엔 이번 달, 데이터가 있는 가장 최근 날짜를 찾으면 그 달·그 날짜로 이동
@@ -487,6 +534,36 @@ export default function PredictScreen({ navigation }) {
     const dateLabel = (d) => (d ? kboLabel(d) : "");
     const games = (activeKboDate && monthGames[activeKboDate]) || [];
 
+    // 시연 모드를 처음 켰을 때 기준일이 없으면 지금 보고 있는 날짜로
+    useEffect(() => {
+        if (demoOn && !demo.dates[lg] && selectedDate) setDemoDate(lg, selectedDate);
+    }, [demoOn, lg, selectedDate]);
+
+    // 시연 모드 '결과 공개': 기준일 경기 채점 → 기준일을 다음 경기일로
+    const revealDemo = async () => {
+        if (!uid) return Alert.alert("로그인이 필요해요");
+        if (!demoBase || revealing) return;
+        setRevealing(true);
+        try {
+            const res = await settleMine(demoBase);
+            const mine = (res.results || []).filter((r) => r.date === demoBase && r.league === lg);
+            const hits = mine.filter((r) => r.result === "hit").length;
+            const pts = mine.reduce((a, r) => a + (r.points || 0), 0);
+            const next = await fetchNextScheduleDate(lg, demoBase);
+            if (next) setDemoDate(lg, next);
+            setSelectedDate(demoBase); // 방금 공개한 날 결과를 보여 줌
+            Alert.alert(
+                "결과 공개",
+                (mine.length ? `${mine.length}경기 중 ${hits}경기 적중 · +${pts}P` : "이 날 예측한 경기가 없어요") +
+                    (next ? `\n\n다음 기준일: ${kboLabel(next)}` : "\n\n마지막 경기일이에요")
+            );
+        } catch (e) {
+            Alert.alert("결과 공개 실패", e?.message || "잠시 후 다시 시도해 주세요");
+        } finally {
+            setRevealing(false);
+        }
+    };
+
     // 전력분석: 순위표 + ELO + 팀간 승패표 (Firestore, 리그별)
     const { teamStats, h2h } = useTeamData(true, lg);
 
@@ -510,7 +587,32 @@ export default function PredictScreen({ navigation }) {
     const renderGameCard = ({ item }) => {
         // 예측 저장 키: gameId (퓨처스는 1군과 같은 gameId 가 있을 수 있어 "futures:" 붙임)
         const predictKey = `${isFutures ? "futures:" : ""}${item.gameId || `${selectedDate}-${item.id}`}`;
-        const picked = selectedPredict[predictKey];
+        const pred = item.gameId ? myPreds[item.gameId] : null;
+        const picked = pred ? valueOf(item, pred.pick) : selectedPredict[predictKey];
+        // 시연 모드: 기준일·이후 경기는 결과를 숨기고 예측 가능 / 실제: 경기 시작 전까지만
+        const hideResult = demoOn && demoBase && selectedDate >= demoBase;
+        const start = gameStart(selectedDate, item.time);
+        const locked =
+            !!pred?.settled ||
+            (!demoOn && (item.status !== "scheduled" || (start && Date.now() >= start.getTime()))) ||
+            (demoOn && !hideResult);
+        const onPick = async (value) => {
+            if (locked) return;
+            const side = sideOf(item, value);
+            if (!item.gameId || !side) {
+                setSelectedPredict({ ...selectedPredict, [predictKey]: value }); // 임시 경기
+                return;
+            }
+            if (!uid) return Alert.alert("로그인이 필요해요", "로그인하면 예측이 저장되고 포인트를 받을 수 있어요.");
+            try {
+                await savePrediction({ league: lg, date: selectedDate, item, side, demo: demoOn });
+            } catch (e) {
+                Alert.alert(
+                    "예측 저장 실패",
+                    String(e?.code || "").includes("permission") ? "마감됐거나 이미 채점된 경기예요." : e?.message || ""
+                );
+            }
+        };
         const stadium = stadiumOf(item);
         const hourly = hourlyOf(item, predictKey);
         const openWeather = () => {
@@ -524,12 +626,13 @@ export default function PredictScreen({ navigation }) {
             { value: item.away, label: `${item.away} 승` },
         ];
 
-        // 경기 종료 → 결과 카드 (점수 + MOM)
-        if (item.status === "final" && item.score) {
+        // 경기 종료 → 결과 카드 (점수 + MOM) — 시연 모드 기준일·이후는 아직 안 한 경기처럼
+        if (!hideResult && item.status === "final" && item.score) {
             return (
                 <FirestoreFinishedCard
                     item={item}
                     picked={picked}
+                    pred={pred}
                     options={options}
                     navigation={navigation}
                     onWeather={openWeather}
@@ -580,20 +683,25 @@ export default function PredictScreen({ navigation }) {
                         return (
                             <TouchableOpacity
                                 key={opt.value}
-                                style={[styles.predictButton, active && styles.selected]}
-                                activeOpacity={0.8}
-                                onPress={() =>
-                                    setSelectedPredict({
-                                        ...selectedPredict,
-                                        [predictKey]: opt.value,
-                                    })
-                                }
+                                style={[styles.predictButton, active && styles.selected, locked && !active && styles.buttonLocked]}
+                                activeOpacity={locked ? 1 : 0.8}
+                                disabled={locked}
+                                onPress={() => onPick(opt.value)}
                             >
                                 <Text style={styles.buttonText}>{opt.label}</Text>
                             </TouchableOpacity>
                         );
                     })}
                 </View>
+
+                {/* 예측 상태 · 적중하면 받을 포인트 */}
+                <Text style={styles.pickHint}>
+                    {locked && !picked
+                        ? "예측 마감"
+                        : picked
+                        ? `예측 완료 · 적중하면 +${expectedPoints(item, sideOf(item, picked))}P${locked ? "" : " (경기 전까지 바꿀 수 있어요)"}`
+                        : "적중하면 +100P · 무승부 +300P · AI 열세 팀은 보너스"}
+                </Text>
 
                 {/* AI 코멘트 (ai_comment.py 로 만든 경기만) */}
                 <AiBox item={item} />
@@ -616,6 +724,31 @@ export default function PredictScreen({ navigation }) {
 
             {/* 리그 선택: KBO 리그 / 퓨처스리그 */}
             <LeagueToggle style={{ marginTop: 20 }} />
+
+            {/* 시연 모드 바 (프로필에서 켜고 끔) */}
+            {demoOn && (
+                <View style={styles.demoBar}>
+                    <View style={{ flex: 1 }}>
+                        <Text style={styles.demoTitle}>🎬 시연 모드</Text>
+                        <Text style={styles.demoSub}>
+                            기준일 {demoBase ? kboLabel(demoBase) : "-"} · 그날부터는 결과를 숨겨요
+                        </Text>
+                    </View>
+                    {selectedDate && demoBase && selectedDate !== demoBase ? (
+                        <TouchableOpacity style={styles.demoBtnGhost} onPress={() => setDemoDate(lg, selectedDate)}>
+                            <Text style={styles.demoBtnGhostText}>이 날을 기준일로</Text>
+                        </TouchableOpacity>
+                    ) : (
+                        <TouchableOpacity style={styles.demoBtn} onPress={revealDemo} disabled={revealing}>
+                            {revealing ? (
+                                <ActivityIndicator color={COLORS.text} size="small" />
+                            ) : (
+                                <Text style={styles.demoBtnText}>결과 공개</Text>
+                            )}
+                        </TouchableOpacity>
+                    )}
+                </View>
+            )}
 
             {/* 월 이동 (일정 화면과 같은 모양) */}
             {(
@@ -645,7 +778,11 @@ export default function PredictScreen({ navigation }) {
                     return (
                         <TouchableOpacity
                             key={date}
-                            style={[styles.dateButton, active && styles.selectedDate]}
+                            style={[
+                                styles.dateButton,
+                                active && styles.selectedDate,
+                                demoOn && date === demoBase && styles.demoBaseDate,
+                            ]}
                             onPress={() => setSelectedDate(date)}
                         >
                             <Text style={styles.dateText}>
@@ -694,6 +831,7 @@ export default function PredictScreen({ navigation }) {
                 // gameId 가 없는 경기(예전에 올린 퓨처스 취소 경기 등)도 겹치지 않게 순서 번호로
                 keyExtractor={(item, index) => item.gameId || `${selectedDate}-${index}`}
                 renderItem={renderGameCard}
+                extraData={[myPreds, demoOn, demoBase, uid]}
                 ListHeaderComponent={ListHeader}
                 ListEmptyComponent={emptyView}
                 showsVerticalScrollIndicator={false}
@@ -921,6 +1059,28 @@ const styles = StyleSheet.create({
     buttonText: { color: COLORS.text, fontSize: 14, fontWeight: "700" },
 
     // AI 코멘트
+    // 승부예측 저장·포인트
+    pickHint: { color: COLORS.subText, fontSize: 11, textAlign: "center", marginTop: -8, marginBottom: 12 },
+    buttonLocked: { opacity: 0.45 },
+    pointLine: { fontSize: 13, fontWeight: "700", textAlign: "center", marginBottom: 12 },
+    // 시연 모드
+    demoBar: {
+        flexDirection: "row",
+        alignItems: "center",
+        backgroundColor: COLORS.rowDirect,
+        borderRadius: 12,
+        paddingVertical: 10,
+        paddingHorizontal: 14,
+        marginTop: 14,
+    },
+    demoTitle: { color: COLORS.text, fontSize: 13, fontWeight: "700" },
+    demoSub: { color: COLORS.subText, fontSize: 11, marginTop: 2 },
+    demoBtn: { backgroundColor: COLORS.accent, borderRadius: 16, paddingHorizontal: 14, height: 32, justifyContent: "center", minWidth: 80, alignItems: "center" },
+    demoBtnText: { color: COLORS.text, fontSize: 13, fontWeight: "700" },
+    demoBtnGhost: { borderColor: COLORS.accent, borderWidth: 1, borderRadius: 16, paddingHorizontal: 12, height: 32, justifyContent: "center" },
+    demoBtnGhostText: { color: COLORS.accent, fontSize: 12, fontWeight: "700" },
+    demoBaseDate: { borderWidth: 1.5, borderColor: COLORS.accent },
+
     aiBox: {
         backgroundColor: COLORS.rowDirect,
         borderRadius: 12,
