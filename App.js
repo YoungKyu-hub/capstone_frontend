@@ -10,6 +10,7 @@ import GameRatingScreen from "./screen/GameRatingScreen";
 import { UserProvider } from "./context/UserContext";
 import { LeagueProvider } from "./context/LeagueContext";
 import { DemoProvider } from "./context/DemoContext";
+import AwardPopup from "./components/AwardPopup";
 
 const Stack = createNativeStackNavigator();
 
@@ -54,6 +55,8 @@ export default function App() {
 
         </Stack.Navigator>
       </NavigationContainer>
+      {/* 새 업적·월말 트로피 팝업 (어느 화면에서든) */}
+      <AwardPopup />
       </DemoProvider>
       </LeagueProvider>
     </UserProvider>

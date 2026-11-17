@@ -10,6 +10,8 @@ export const UserProvider = ({ children }) => {
   const [point, setPoint] = useState(0);
   const [profile, setProfile] = useState(null);
   const [ownedItems, setOwnedItems] = useState([]);
+  // 업적 팝업 잠시 멈춤 (승부예측 '결과 공개' 팝업이 먼저 뜨고 닫힌 뒤에 업적 팝업)
+  const [awardHold, setAwardHold] = useState(false);
 
   const [equipped, setEquipped] = useState({
     profile: null,
@@ -52,6 +54,8 @@ export const UserProvider = ({ children }) => {
         point,
         setPoint,
         profile,
+        awardHold,
+        setAwardHold,
         ownedItems,
         setOwnedItems,
         equipped,

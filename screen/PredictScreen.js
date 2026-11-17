@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import React, { useContext, useEffect, useMemo, useRef, useState } from "react";
 import {
     View,
     Text,
@@ -22,6 +22,7 @@ import { stadiumOf } from "../utils/stadiums";
 import { WEATHER } from "../data/predictMock";
 import MomStrip from "../components/MomStrip";
 import { useDemo } from "../context/DemoContext";
+import { UserContext } from "../context/UserContext";
 import {
     useMyPredictions,
     useAuthUid,
@@ -448,6 +449,7 @@ export default function PredictScreen({ navigation }) {
     const demoOn = demo.enabled;
     const demoBase = demoOn ? demo.dates[lg] || null : null;
     const [revealing, setRevealing] = useState(false);
+    const { setAwardHold } = useContext(UserContext);
 
     // 화면을 열면 결과가 난 내 예측을 채점 (실제 경기 — 새벽 자동 정산을 기다리지 않게)
     useEffect(() => {
@@ -544,6 +546,7 @@ export default function PredictScreen({ navigation }) {
         if (!uid) return Alert.alert("로그인이 필요해요");
         if (!demoBase || revealing) return;
         setRevealing(true);
+        setAwardHold(true); // 결과 팝업을 먼저 → 닫으면 업적 팝업
         try {
             const res = await settleMine(demoBase);
             const mine = (res.results || []).filter((r) => r.date === demoBase && r.league === lg);
@@ -555,9 +558,12 @@ export default function PredictScreen({ navigation }) {
             Alert.alert(
                 "결과 공개",
                 (mine.length ? `${mine.length}경기 중 ${hits}경기 적중 · +${pts}P` : "이 날 예측한 경기가 없어요") +
-                    (next ? `\n\n다음 기준일: ${kboLabel(next)}` : "\n\n마지막 경기일이에요")
+                    (next ? `\n\n다음 기준일: ${kboLabel(next)}` : "\n\n마지막 경기일이에요"),
+                [{ text: "확인", onPress: () => setAwardHold(false) }],
+                { cancelable: true, onDismiss: () => setAwardHold(false) }
             );
         } catch (e) {
+            setAwardHold(false);
             Alert.alert("결과 공개 실패", e?.message || "잠시 후 다시 시도해 주세요");
         } finally {
             setRevealing(false);

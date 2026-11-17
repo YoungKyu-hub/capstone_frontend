@@ -5,6 +5,7 @@
 //   서버가 채점: settled(true), result("hit"|"miss"|"void"), points, bonus, reason
 // 포인트는 서버만 바꿈 (보안 규칙으로 막음). 규칙은 서버 settle.py 와 같음:
 //   적중 +100P, 무승부 적중 +300P, AI 승률 50% 미만 팀 적중 시 이변 보너스 (50−승률)×4
+// 월간 랭킹: leaderboard/month_YYYY-MM (live 이번 달 / pending 지난달 3일 전 / final 확정)
 import { useEffect, useState } from "react";
 import {
     collection,
@@ -16,6 +17,7 @@ import {
     query,
     serverTimestamp,
     setDoc,
+    updateDoc,
     where,
 } from "firebase/firestore";
 import { onAuthStateChanged } from "firebase/auth";
@@ -141,22 +143,50 @@ export function useMyUser() {
     return user;
 }
 
-// 전체 랭킹 (서버가 만든 leaderboard/users, 상위 50명)
-export function useLeaderboard() {
-    const [board, setBoard] = useState({ top: [], total: 0, loading: true });
-    useEffect(
-        () =>
-            onSnapshot(
-                doc(db, "leaderboard", "users"),
-                (s) => setBoard({ ...(s.data() || { top: [], total: 0 }), loading: false }),
-                (e) => {
-                    console.warn("[leaderboard] 읽기 실패", e);
-                    setBoard((b) => ({ ...b, loading: false }));
-                }
-            ),
-        []
-    );
+// ===== 월간 랭킹 =====
+export const MONTH_AWARDS = { 1: { name: "MVP", icon: "🥇", bonus: 500 }, 2: { name: "2위", icon: "🥈", bonus: 300 }, 3: { name: "3위", icon: "🥉", bonus: 200 } };
+export const FINALIZE_DAY = 3;
+
+// 한국 시간 기준 "2026-11" (offset: -1 = 지난달)
+export function kstMonth(offset = 0) {
+    const k = new Date(Date.now() + 9 * 3600 * 1000); // UTC 값으로 한국 시각을 읽음
+    const d = new Date(Date.UTC(k.getUTCFullYear(), k.getUTCMonth() + offset, 1));
+    return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, "0")}`;
+}
+export const shiftMonth = (month, n) => {
+    const [y, m] = month.split("-").map(Number);
+    const d = new Date(Date.UTC(y, m - 1 + n, 1));
+    return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, "0")}`;
+};
+export const monthText = (month) => `${Number(month.split("-")[1])}월`;
+export const monthFullText = (month) => `${month.split("-")[0]}년 ${Number(month.split("-")[1])}월`;
+
+// 그 달 랭킹 문서 (실시간). 없으면 { missing: true }
+export function useMonthBoard(month) {
+    const [board, setBoard] = useState({ loading: true, top: [], ranks: {}, total: 0 });
+    useEffect(() => {
+        setBoard({ loading: true, top: [], ranks: {}, total: 0 });
+        return onSnapshot(
+            doc(db, "leaderboard", `month_${month}`),
+            (s) =>
+                setBoard(
+                    s.exists()
+                        ? { top: [], ranks: {}, total: 0, ...s.data(), loading: false }
+                        : { loading: false, missing: true, top: [], ranks: {}, total: 0 }
+                ),
+            (e) => {
+                console.warn("[leaderboard] 읽기 실패", e);
+                setBoard((b) => ({ ...b, loading: false, missing: true }));
+            }
+        );
+    }, [month]);
     return board;
+}
+
+// 업적 알림 팝업을 띄운 뒤 비움 (보안 규칙: newAwards 는 빈 목록으로만 바꿀 수 있음)
+export async function clearNewAwards(uid) {
+    if (!uid) return;
+    await updateDoc(doc(db, "users", uid), { newAwards: [] });
 }
 
 // 기준일 다음으로 경기가 있는 날짜 (시연 모드 '다음 경기일로')
