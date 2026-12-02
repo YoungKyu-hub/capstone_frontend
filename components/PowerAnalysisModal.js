@@ -11,7 +11,13 @@ const COLORS = {
     accent: "#E8826B",
     navy: "#1E2A4A",
     awayBar: "#4A6FA5",
+    line: "#2F3B5C",
 };
+
+// 숫자 모양
+const rate3 = (v) => v.toFixed(3).replace(/^0/, ""); // 0.3 → .300
+const one = (v) => v.toFixed(1); // 9.04 → 9.0
+const pct1 = (v) => `${(v * 100).toFixed(1)}%`; // 0.4348 → 43.5%
 
 /**
  * 전력 분석 팝업
@@ -61,17 +67,11 @@ function Content({ analysis, aiComment }) {
             </View>
             <Text style={styles.caption}>예상 승률 · 가중치 분석 50% + ELO 50%</Text>
 
-            {/* 전력 점수 */}
-            <View style={styles.scoreBox}>
-                <Text style={[styles.scoreNum, home.score >= away.score && styles.better]}>{home.score}</Text>
-                <View style={{ alignItems: "center" }}>
-                    <Text style={styles.scoreLabel}>전력 점수</Text>
-                    <Text style={styles.scoreSub}>100점 만점</Text>
-                </View>
-                <Text style={[styles.scoreNum, away.score > home.score && styles.better]}>{away.score}</Text>
-            </View>
+            {/* 계산 과정 ①②③ */}
+            {analysis.calc && <CalcSteps calc={analysis.calc} home={home.team} away={away.team} />}
 
-            {/* 항목별 비교 */}
+            {/* 항목별 실제 기록 */}
+            <Text style={styles.sectionTitle}>항목별 기록</Text>
             <View style={styles.table}>
                 {rows.map((row, i) => (
                     <View key={row.label} style={[styles.row, i > 0 && styles.rowBorder]}>
@@ -95,6 +95,84 @@ function Content({ analysis, aiComment }) {
                 </Text>
             </View>
         </>
+    );
+}
+
+// ① 가중치 점수 → ② ELO 예상 승률 → ③ 최종 예상 승률
+function CalcSteps({ calc, home, away }) {
+    const { items, homeScore, awayScore, weightedProb, homeElo, awayElo, homeAdvantage, eloProb, blend, finalProb } = calc;
+    const homeAdj = homeElo + homeAdvantage;
+    const finalHome = Math.round(finalProb * 100);
+
+    return (
+        <>
+            <Text style={styles.sectionTitle}>계산 과정</Text>
+
+            {/* ① 가중치 점수 */}
+            <View style={styles.stepBox}>
+                <StepHead n="1" title="가중치 점수" sub="100점 만점" />
+                <View style={styles.calcRow}>
+                    <Text style={[styles.calcLabel, styles.calcHead]}>항목 (가중치)</Text>
+                    <Text style={[styles.calcCell, styles.calcHead]}>{home}</Text>
+                    <Text style={[styles.calcCell, styles.calcHead]}>{away}</Text>
+                </View>
+                {items.map((it) => (
+                    <View key={it.key} style={styles.calcRow}>
+                        <Text style={styles.calcLabel}>
+                            {it.label} ×{Math.round(it.weight * 100)}
+                        </Text>
+                        <Text style={styles.calcCell}>
+                            {rate3(it.home)} → {one(it.weight * it.home * 100)}
+                        </Text>
+                        <Text style={styles.calcCell}>
+                            {rate3(it.away)} → {one(it.weight * it.away * 100)}
+                        </Text>
+                    </View>
+                ))}
+                <View style={[styles.calcRow, styles.calcTotal]}>
+                    <Text style={[styles.calcLabel, styles.calcStrong]}>전력 점수 합계</Text>
+                    <Text style={[styles.calcCell, styles.calcStrong, homeScore >= awayScore && styles.better]}>{one(homeScore)}</Text>
+                    <Text style={[styles.calcCell, styles.calcStrong, awayScore > homeScore && styles.better]}>{one(awayScore)}</Text>
+                </View>
+                <Text style={styles.formula}>
+                    가중치 승률 {one(homeScore)} ÷ ({one(homeScore)} + {one(awayScore)}) = {pct1(weightedProb)} : {pct1(1 - weightedProb)}
+                </Text>
+            </View>
+
+            {/* ② ELO 예상 승률 */}
+            <View style={styles.stepBox}>
+                <StepHead n="2" title="ELO 예상 승률" />
+                <Text style={styles.formulaLeft}>
+                    {home} {homeElo} + 홈 {homeAdvantage} = {homeAdj}  vs  {away} {awayElo}
+                </Text>
+                <Text style={styles.formulaLeft}>
+                    1 ÷ (1 + 10^(({awayElo} − {homeAdj}) ÷ 400)) = {pct1(eloProb)} : {pct1(1 - eloProb)}
+                </Text>
+            </View>
+
+            {/* ③ 최종 예상 승률 */}
+            <View style={[styles.stepBox, styles.stepFinal]}>
+                <StepHead n="3" title="최종 예상 승률" />
+                <Text style={styles.formulaLeft}>
+                    {pct1(weightedProb)} × {blend.weighted} + {pct1(eloProb)} × {blend.elo} = {pct1(finalProb)}
+                </Text>
+                <Text style={styles.finalLine}>
+                    {home} {finalHome}% : {100 - finalHome}% {away}
+                </Text>
+            </View>
+        </>
+    );
+}
+
+function StepHead({ n, title, sub }) {
+    return (
+        <View style={styles.stepHead}>
+            <View style={styles.stepNum}>
+                <Text style={styles.stepNumText}>{n}</Text>
+            </View>
+            <Text style={styles.stepTitle}>{title}</Text>
+            {sub ? <Text style={styles.stepSub}>{sub}</Text> : null}
+        </View>
     );
 }
 
@@ -160,20 +238,33 @@ const styles = StyleSheet.create({
     },
     caption: { color: COLORS.subText, fontSize: 11, textAlign: "center", marginTop: 6 },
 
-    // 전력 점수
-    scoreBox: {
-        flexDirection: "row",
-        justifyContent: "space-between",
+
+    // 계산 과정
+    sectionTitle: { color: COLORS.text, fontSize: 14, fontWeight: "700", marginTop: 18, marginBottom: 2 },
+    stepBox: { backgroundColor: COLORS.navy, borderRadius: 12, padding: 12, marginTop: 8 },
+    stepFinal: { borderWidth: 1, borderColor: COLORS.accent },
+    stepHead: { flexDirection: "row", alignItems: "center", marginBottom: 8 },
+    stepNum: {
+        width: 20,
+        height: 20,
+        borderRadius: 10,
+        backgroundColor: COLORS.accent,
         alignItems: "center",
-        backgroundColor: COLORS.navy,
-        borderRadius: 12,
-        paddingHorizontal: 24,
-        paddingVertical: 12,
-        marginTop: 16,
+        justifyContent: "center",
+        marginRight: 8,
     },
-    scoreNum: { color: COLORS.text, fontSize: 24, fontWeight: "800", width: 50, textAlign: "center" },
-    scoreLabel: { color: COLORS.text, fontSize: 14, fontWeight: "700" },
-    scoreSub: { color: COLORS.subText, fontSize: 11, marginTop: 2 },
+    stepNumText: { color: COLORS.text, fontSize: 11, fontWeight: "800" },
+    stepTitle: { color: COLORS.text, fontSize: 13, fontWeight: "700", flex: 1 },
+    stepSub: { color: COLORS.subText, fontSize: 10 },
+    calcRow: { flexDirection: "row", alignItems: "center", paddingVertical: 4 },
+    calcTotal: { borderTopWidth: 1, borderTopColor: COLORS.line, marginTop: 4, paddingTop: 7 },
+    calcLabel: { width: 96, color: COLORS.subText, fontSize: 11 },
+    calcCell: { flex: 1, color: COLORS.text, fontSize: 11, textAlign: "center" },
+    calcHead: { color: COLORS.subText, fontSize: 10 },
+    calcStrong: { color: COLORS.text, fontSize: 13, fontWeight: "700" },
+    formula: { color: COLORS.subText, fontSize: 11, textAlign: "center", marginTop: 8 },
+    formulaLeft: { color: COLORS.subText, fontSize: 11, lineHeight: 18 },
+    finalLine: { color: COLORS.accent, fontSize: 14, fontWeight: "800", marginTop: 4 },
 
     // 비교표
     table: { backgroundColor: COLORS.card, borderRadius: 12, marginTop: 12, paddingHorizontal: 12 },
