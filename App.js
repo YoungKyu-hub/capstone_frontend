@@ -7,6 +7,7 @@ import LoginScreen from "./screen/LoginScreen";
 import HomeScreen from "./screen/HomeScreen";
 import PredictScreen from "./screen/PredictScreen";
 import GameRatingScreen from "./screen/GameRatingScreen";
+import ShopScreen from "./screen/ShopScreen";
 import { UserProvider } from "./context/UserContext";
 import { LeagueProvider } from "./context/LeagueContext";
 import { DemoProvider } from "./context/DemoContext";
@@ -50,6 +51,13 @@ export default function App() {
           <Stack.Screen
             name="GameRating"
             component={GameRatingScreen}
+            options={{ headerShown: false }}
+          />
+
+          {/* 포인트 상점 (프로필 '상점 ›' 버튼) */}
+          <Stack.Screen
+            name="Shop"
+            component={ShopScreen}
             options={{ headerShown: false }}
           />
 

@@ -1,7 +1,9 @@
 import React, { useState } from "react";
 import { View, Text, StyleSheet, ScrollView, Switch, ActivityIndicator, TouchableOpacity } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
+import { useNavigation } from "@react-navigation/native";
 import KboTitle from "../components/KboTitle";
+import ProfileFrame from "../components/ProfileFrame";
 import { useDemo } from "../context/DemoContext";
 import {
   useMyUser,
@@ -40,6 +42,7 @@ const COLORS = {
 export default function ProfileScreen() {
   // 내 정보·통계·업적·트로피: Firestore users/{uid} (서버가 채점·월말 확정 때 갱신, 실시간)
   const user = useMyUser();
+  const navigation = useNavigation();
   const { demo, setEnabled } = useDemo();
 
   // 월간 랭킹: leaderboard/month_YYYY-MM — 이번 달은 실시간, 지난달은 다음 달 3일에 확정 공개
@@ -89,12 +92,24 @@ export default function ProfileScreen() {
         </View>
 
         {/* 프로필 */}
+        {/* 상점에서 산 테두리 (users.equipped.frame) */}
         <View style={styles.logoCircle}>
-          <Text style={styles.logoEmoji}>👤</Text>
+          <ProfileFrame frameId={user?.equipped?.frame} size={88} />
         </View>
         <Text style={styles.name}>{nickname}</Text>
-        <View style={styles.pointPill}>
-          <Text style={styles.pointText}>{point.toLocaleString()}P</Text>
+        {/* 포인트 + 상점 입구 */}
+        <View style={styles.pointRow}>
+          <View style={styles.pointPill}>
+            <Text style={styles.pointText}>{point.toLocaleString()}P</Text>
+          </View>
+          <TouchableOpacity
+            style={styles.shopBtn}
+            onPress={() => navigation.navigate("Shop")}
+            activeOpacity={0.8}
+            accessibilityLabel="상점 열기"
+          >
+            <Text style={styles.shopBtnText}>상점 ›</Text>
+          </TouchableOpacity>
         </View>
         <Text style={styles.recordText}>
           {total
@@ -278,12 +293,6 @@ const styles = StyleSheet.create({
   // 프로필
   logoCircle: {
     alignSelf: "center",
-    width: 88,
-    height: 88,
-    borderRadius: 44,
-    backgroundColor: COLORS.card,
-    alignItems: "center",
-    justifyContent: "center",
     marginTop: 24,
   },
   logoEmoji: { fontSize: 40 },
@@ -294,14 +303,23 @@ const styles = StyleSheet.create({
     textAlign: "center",
     marginTop: 16,
   },
+  pointRow: { flexDirection: "row", alignSelf: "center", alignItems: "center", marginTop: 10 },
+  shopBtn: {
+    height: 30,
+    paddingHorizontal: 12,
+    borderRadius: 15,
+    borderWidth: 1.5,
+    borderColor: COLORS.accent,
+    justifyContent: "center",
+    marginLeft: 8,
+  },
+  shopBtnText: { color: COLORS.accent, fontSize: 13, fontWeight: "700" },
   pointPill: {
-    alignSelf: "center",
     height: 30,
     paddingHorizontal: 16,
     borderRadius: 15,
     backgroundColor: COLORS.accent,
     justifyContent: "center",
-    marginTop: 10,
   },
   pointText: { color: COLORS.text, fontSize: 14, fontWeight: "700" },
 
