@@ -12,7 +12,15 @@ export const WEIGHTS = {
 };
 
 // 두 알고리즘을 섞는 비율
-const BLEND = { weighted: 0.5, elo: 0.5 };
+export const BLEND = { weighted: 0.5, elo: 0.5 };
+
+// 계산 과정 표에 쓰는 항목 이름 (WEIGHTS 순서)
+const CALC_LABELS = [
+    ["recent", "최근 10경기"],
+    ["season", "시즌 승률"],
+    ["h2h", "상대전적"],
+    ["venue", "홈/원정"],
+];
 
 // 홈 어드밴티지 (ELO 점수로 더해 줌)
 const HOME_ADVANTAGE = 20;
@@ -46,7 +54,7 @@ export const getH2H = (h2hTable, teamA, teamB) => {
 
 /**
  * 한 경기의 전력 분석
- * @returns { home, away, homeWinProb, awayWinProb, rows }
+ * @returns { home, away, homeWinProb, awayWinProb, rows, calc }
  */
 export function analyzeMatch(homeTeam, awayTeam, teamStats, h2hTable) {
     const hs = teamStats[homeTeam];
@@ -125,12 +133,33 @@ export function analyzeMatch(homeTeam, awayTeam, teamStats, h2hTable) {
         },
     ];
 
+    // 팝업 '계산 과정'(①②③)에 쓸 중간값 — 위 계산을 그대로 꺼내 보여 줌
+    const calc = {
+        items: CALC_LABELS.map(([key, label]) => ({
+            key,
+            label,
+            weight: WEIGHTS[key],
+            home: homeVals[key],
+            away: awayVals[key],
+        })),
+        homeScore, // 0~100, 반올림 전
+        awayScore,
+        weightedProb, // 홈팀 기준 0~1
+        homeElo: hs.elo,
+        awayElo: as.elo,
+        homeAdvantage: HOME_ADVANTAGE,
+        eloProb, // 홈팀 기준 0~1
+        blend: BLEND,
+        finalProb: homeWinProb, // 홈팀 기준 0~1, 반올림 전
+    };
+
     return {
         home: { team: homeTeam, score: Math.round(homeScore) },
         away: { team: awayTeam, score: Math.round(awayScore) },
         homeWinProb: Math.round(homeWinProb * 100),
         awayWinProb: 100 - Math.round(homeWinProb * 100),
         rows,
+        calc,
     };
 }
 
