@@ -204,7 +204,30 @@ function AiBox({ item }) {
                     </Text>
                 )}
             </View>
+            <AiPickLine pick={aiPickOf(item)} />
             <AiCommentBody text={text} caption={ai?.model ? "Claude AI 작성 · 전력분석 기준 참고용" : ""} />
+        </View>
+    );
+}
+
+// AI 가 직접 예상한 승리 팀 (서버 ai_comment.py 가 ai.aiPick 에 팀 이름 저장, 없는 예전 코멘트는 표시 안 함)
+function aiPickOf(item) {
+    const pick = item.ai?.aiPick;
+    return pick === item.home || pick === item.away ? pick : null;
+}
+
+function AiPickLine({ pick, verdict }) {
+    if (!pick) return null;
+    return (
+        <View style={styles.aiPickRow}>
+            <Text style={styles.aiPickLabel}>AI 예상 승리</Text>
+            <TeamLogo team={pick} size={18} />
+            <Text style={styles.aiPickTeam}>{pick}</Text>
+            {verdict && (
+                <Text style={[styles.aiPickVerdict, { color: verdict === "hit" ? COLORS.result : COLORS.subText }]}>
+                    {verdict === "hit" ? "✓ 적중" : "✗ 빗나감"}
+                </Text>
+            )}
         </View>
     );
 }
@@ -227,6 +250,10 @@ function AiResultBox({ item, outcome }) {
                     {verdict === "hit" ? " · ✓ 적중" : verdict === "miss" ? " · ✗ 빗나감" : ""}
                 </Text>
             </View>
+            <AiPickLine
+                pick={aiPickOf(item)}
+                verdict={aiPickOf(item) && outcome !== "draw" ? (aiPickOf(item) === outcome ? "hit" : "miss") : null}
+            />
             <AiCommentBody text={ai.comment} caption="Claude AI 작성 · 경기 전 기록 기준" />
         </View>
     );
@@ -1099,6 +1126,10 @@ const styles = StyleSheet.create({
         marginBottom: 6,
     },
     aiTitle: { color: COLORS.accent, fontSize: 13, fontWeight: "700" },
+    aiPickRow: { flexDirection: "row", alignItems: "center", marginBottom: 8 },
+    aiPickLabel: { color: COLORS.subText, fontSize: 12, marginRight: 8 },
+    aiPickTeam: { color: COLORS.text, fontSize: 13, fontWeight: "700", marginLeft: 5 },
+    aiPickVerdict: { fontSize: 12, fontWeight: "700", marginLeft: 8 },
     aiProb: { color: COLORS.subText, fontSize: 12, fontWeight: "700" },
     aiCaption: { color: COLORS.subText, fontSize: 10, marginTop: 6, textAlign: "right" },
     aiComment: { color: COLORS.text, fontSize: 13, lineHeight: 20 },
